@@ -102,20 +102,20 @@ There is nothing else to install, on the computer or the phone. The app tries th
 
 ## Shared memory
 
+On iOS, see [Memory on iPhone and iPad](iOS-Memory.md) for device-only storage, manual editing, optional summaries and selective recall. The steps below describe computer sync.
+
 Tell Kestrel something on one device and ask about it on another, in your own words: “my sister's called Mei”, “remember the locker code word is Thor”, “I went bouldering yesterday”, then “who's my sister?” or “what did I do on Sunday?”.
 
 1. On your Mac or PC, open Kestrel’s **Settings** and turn on **Shared memory**. It's off until you do.
 2. An iPhone or iPad already connected to that computer needs nothing else. For a new one, choose **Show code** under **iPhone & iPad** and scan it.
-3. To see what is saved, open **Settings → Shared memory** on the iPhone or iPad. Swipe a line to forget it everywhere.
+3. To see what is saved, open **Settings → Memory → Computer** on the iPhone or iPad. Swipe a line to forget it everywhere.
 
 How it works:
 
-- The AI you chose gets the saved facts and today’s date with your requests, and has two steps of its own, `remember` and `forget`. No fixed phrases are needed. It also saves lasting things you mention about yourself without being asked to.
+- On iOS, the AI you chose gets selected facts and today’s date with your requests, and has two steps of its own, `remember` and `forget`. No fixed phrases are needed. It also saves lasting things you mention about yourself without being asked to.
 - The list is one file on the computer, up to 300 facts. When it is full the oldest go first.
 - Each iPhone and iPad keeps a copy. If the Mac is asleep it still knows what it knew, and delivers anything new when the Mac is back. The Mac has to be reachable for another device to hear about it.
 - Turning it off on the computer stops every device from reading or saving. The file stays, so turning it on again brings everything back.
-
-Windows doesn’t have shared memory yet.
 
 ## Navigation memory
 
@@ -125,7 +125,7 @@ With Shared memory on, iPhone and iPad exchange learned moves and exact routes t
 
 ## What is shared
 
-Your voice stays on the iPhone. The chosen service gets a picture of the whole screen for each plan, including notifications, your words as text and what was done. So does the backup if it takes over. Keys and sign-ins are in this iPhone's Keychain. With Shared memory on, it also gets your saved facts. Remembered routes stay on your devices.
+Your voice stays on the iPhone. The chosen service gets a picture of the whole screen for each plan, including notifications, your words as text and what was done. So does the backup if it takes over. Keys and sign-ins are in this iPhone's Keychain. With memory on, it also gets selected saved items. Remembered routes stay on your devices.
 
 ## Checks
 

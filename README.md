@@ -34,7 +34,7 @@
 - **Remembers workflows on iPhone, iPad and Mac.** Kestrel can replay an exact request and reuse verified steps in Clock and Settings when you ask for something new. With Shared memory on, your iPhone and iPad learn from each other.
 - **Keeps itself up to date on Mac and Windows.** On iPhone and iPad it tells you when there is a new version.
 - **Listens while it works.** Say “wait”, “continue” or “stop” at any time.
-- **Remembers what you tell it, on all your devices.** Mention something on your iPhone and ask about it on your computer or iPad, in any words. It's off until you turn on **Shared memory** in Kestrel Settings on the computer. See [Shared memory](Docs/Planner.md#shared-memory).
+- **[Memory on iPhone and iPad](Docs/iOS-Memory.md)** lets you manage facts in Settings, keep optional conversation summaries on the device, or use a separate shared list with Windows or Mac.
 
 Try “Play a cooking video on YouTube”, “Make a checklist for the beach” or “Draw a house”.
 
