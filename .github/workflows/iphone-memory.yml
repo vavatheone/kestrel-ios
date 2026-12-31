@@ -9,17 +9,6 @@ concurrency:
   group: iphone-memory-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  planner:
-    runs-on: macos-latest
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '24.24.0'
-      - run: bash Tests/Flight/Plan.sh
   iphone:
     runs-on: xcode-27
     timeout-minutes: 60
@@ -30,14 +19,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.24.0'
       - name: Install build tools
         run: |
           command -v xcodegen || brew install --quiet xcodegen
           rustup toolchain install 1.95.0 --profile minimal --target aarch64-apple-ios
           rustup default 1.95.0
           xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
-      - name: Compile the Settings test app
-        run: bash Tests/Flight/run.sh --build
       - name: Build unsigned iPhone app
         run: |
           export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
@@ -47,3 +37,34 @@ jobs:
           name: Kestrel-memory-ipa
           path: build/Kestrel.ipa
           if-no-files-found: error
+          overwrite: true
+      - name: Run planner and bridge tests
+        run: bash Tests/Flight/Plan.sh
+      - name: Compile the Settings test app
+        run: bash Tests/Flight/run.sh --build
+
+  publish:
+    needs: iphone
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[publish ipa]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          name: Kestrel-memory-ipa
+      - name: Verify the archive and publish a prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          unzip -tq Kestrel.ipa
+          unzip -Z1 Kestrel.ipa | grep -Fx 'Payload/Kestrel.app/MobileDive'
+          sha256sum Kestrel.ipa > Kestrel.ipa.sha256
+          short="${GITHUB_SHA:0:12}"
+          tag="ios-memory-$short"
+          gh release create "$tag" Kestrel.ipa Kestrel.ipa.sha256 \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Kestrel for iOS · Memory preview ($short)" \
+            --notes "Unsigned IPA for personal signing. Open Settings → Memory → This device. Conversation summaries are optional. [Guide]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/Docs/iOS-Memory.md)"

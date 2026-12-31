@@ -435,7 +435,7 @@ struct ComputerLinkPage: View {
                 }
                 if let trouble { Text(trouble).foregroundStyle(FlightPalette.ink).accessibilityIdentifier("link.trouble") }
                 if connected {
-                    Text("Kestrel now plans with the AI on that computer. Change it any time under Your AI.\n\nTo have it remember what you tell it across your devices, turn on Shared memory in Kestrel Settings on the computer. To use it on other networks too, turn on Use it away from home there. Both are off until you do.").foregroundStyle(FlightPalette.ink).accessibilityIdentifier("link.connected")
+                    Text("Kestrel now plans with the AI on that computer. Change it any time under Your AI.\n\nTo share facts, select Computer in Settings → Memory here and turn on Shared memory in Kestrel Settings on the computer. To use it on other networks too, turn on Use it away from home there. Both are off until you do.").foregroundStyle(FlightPalette.ink).accessibilityIdentifier("link.connected")
                 } else {
                     Button(working ? "Connecting…" : "Connect") {
                         working = true
