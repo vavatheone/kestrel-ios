@@ -38,9 +38,26 @@ import Foundation
     static func remove(_ kind: ProviderKind) -> String? {
         do { try ProviderVault.remove(kind); return nil } catch { return (error as? GlideError)?.message ?? "Couldn’t remove it." }
     }
+    static var memoryMode: MemoryMode {
+        get { SharedMemory.phone.mode }
+        set {
+            SharedMemory.phone.select(newValue)
+            UserDefaults.standard.set(newValue.rawValue, forKey: "memory.mode")
+        }
+    }
+    static var summaries: Bool { SharedMemory.phone.device.summaries }
+    static var allowChanges: Bool { SharedMemory.phone.device.allowChanges }
+    static func configure(summaries: Bool, allowChanges: Bool) -> String? {
+        SharedMemory.phone.configure(summaries: summaries, allowChanges: allowChanges)
+    }
+    static func saveMemory(_ text: String, replacing id: String?) async -> String? {
+        await SharedMemory.phone.remember(text, replacing: id, owner: true)
+    }
     /// The saved facts, or why there are none to show.
     static func memory() async -> (facts: [MemoryFact], note: String?) {
         let notes = SharedMemory.phone
+        if notes.mode == .device { return (notes.facts, notes.device.error) }
+        if notes.mode == .off { return ([], nil) }
         await notes.sync()
         let note: String? = switch notes.state {
         case .off: "Shared memory is off. Turn it on in Kestrel Settings on your computer."
@@ -49,7 +66,7 @@ import Foundation
         }
         return (notes.facts, note)
     }
-    static func forget(_ id: String) async { _ = await SharedMemory.phone.forget(id) }
+    static func forget(_ id: String) async -> String? { await SharedMemory.phone.forget(id, owner: true) }
     static func models(_ kind: ProviderKind) async -> [ModelChoice] {
         let list = (try? await ModelLine.choices(kind)) ?? []
         ModelChoice.keep(list, kind)
@@ -89,7 +106,11 @@ import Foundation
 
 extension SharedMemory {
     /// The one copy on this iPhone or iPad, for calls and for Settings.
-    static let phone = SharedMemory(file: .applicationSupportDirectory.appending(path: "memory.json")) { ask in
+    static let phone = SharedMemory(
+        file: .applicationSupportDirectory.appending(path: "memory.json"),
+        mode: UserDefaults.standard.string(forKey: "memory.mode").flatMap(MemoryMode.init(rawValue:))
+            ?? (MacPair.saved == nil ? .off : .computer)
+    ) { ask in
         guard let pair = MacPair.saved else { return nil }
         return try await SharedMemory.ask(ask, through: pair)
     }

@@ -206,63 +206,205 @@ private struct ProviderDetail: View {
     }
 }
 
-struct MacMemoryPage: View {
+struct MemoryPage: View {
     let changed: () -> Void
+    @State private var mode = ProviderDesk.memoryMode
+    @State private var summaries = ProviderDesk.summaries
+    @State private var allowChanges = ProviderDesk.allowChanges
     @State private var paired = ProviderDesk.ready(.mac)
-    @State private var pairing = false
+    @State private var busy = false
     @State private var note = ""
     @State private var facts = [MemoryFact]()
+    @State private var query = ""
+    @State private var editing: MemoryFact?
+    @State private var clear = false
+    @State private var problem: String?
+
+    private var visible: [MemoryFact] {
+        facts.reversed().filter { query.isEmpty || $0.text.localizedCaseInsensitiveContains(query) }
+    }
 
     var body: some View {
         Form {
-            if paired {
-                Section {
-                    ForEach(facts) { Text($0.text) }
-                        .onDelete { places in
-                            let gone = places.map { facts[$0].id }
-                            facts.remove(atOffsets: places)
-                            Task { for id in gone { await ProviderDesk.forget(id) } }
-                        }
-                    if facts.isEmpty { Text("Nothing yet. Tell Kestrel something about yourself in a call.").foregroundStyle(.secondary) }
-                } header: { Text("What Kestrel remembers") }
-                    footer: { Text("Swipe left to forget something on all your devices.") }
-                .accessibilityIdentifier("memory.facts")
-            }
             Section {
-                Text(paired
-                     ? "Connected to your computer."
-                     : "In Kestrel Settings on your computer, turn on Shared memory. Then show a code, copy its link and paste it here.")
-                PasteButton(payloadType: String.self) { links in
-                    guard let link = links.first else { return }
-                    pairing = true
-                    note = ""
-                    Task {
-                        let error = await ProviderDesk.save(link, for: .mac, sharedMemory: true)
-                        paired = ProviderDesk.ready(.mac)
-                        note = error ?? "Connected. Try asking Kestrel what it remembers."
-                        pairing = false
-                        if error == nil { changed(); await load() }
-                    }
+                Picker("Storage", selection: $mode) {
+                    Text("Off").tag(MemoryMode.off)
+                    Text("This device").tag(MemoryMode.device)
+                    Text("Computer").tag(MemoryMode.computer)
                 }
-                .disabled(pairing)
-                .accessibilityLabel(paired ? "Replace pairing link" : "Paste link")
-                .accessibilityIdentifier("memory.paste")
-                if pairing { ProgressView("Connecting…") }
-                if !note.isEmpty { Text(note) }
-            } footer: {
-                Text("This \(DeviceForm.name) keeps a copy, and catches up when it reaches your computer.")
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("memory.mode")
+                if mode == .device {
+                    Toggle("Let AI add and forget facts", isOn: $allowChanges)
+                    Toggle("Save conversation summaries", isOn: $summaries)
+                }
+            } header: { Text("Memory") } footer: {
+                switch mode {
+                case .off:
+                    Text("Saved items stay in storage. Kestrel won’t use or sync them. Start a new call to leave earlier context behind.")
+                case .device:
+                    Text("Stored here, separate from computer memory. Your chosen AI receives selected items with requests. Summaries are optional short notes from the AI and can be inaccurate.")
+                case .computer:
+                    Text("Sync facts and learned routes with your paired computer. Device-only items stay separate. Your chosen AI receives selected facts.")
+                }
+            }
+            if mode == .computer { connection }
+            if !note.isEmpty { Text(note).foregroundStyle(.secondary) }
+            if mode == .device || (mode == .computer && paired) { list }
+        }
+        .disabled(busy)
+        .scrollContentBackground(.hidden).background { FlightPalette.paper.ignoresSafeArea() }
+        .navigationTitle("Memory").navigationBarTitleDisplayMode(.inline)
+        .onChange(of: mode) { _, value in
+            facts = []; note = ""; query = ""
+            ProviderDesk.memoryMode = value
+        }
+        .onChange(of: summaries) { _, _ in configure() }
+        .onChange(of: allowChanges) { _, _ in configure() }
+        .task(id: mode) { await load() }
+        .refreshable { await load() }
+        .sheet(item: $editing) { item in
+            MemoryEditor(item: item, shared: mode == .computer) {
+                editing = nil
+                await load()
             }
         }
-        .scrollContentBackground(.hidden).background { FlightPalette.paper.ignoresSafeArea() }
-        .navigationTitle("Shared memory").navigationBarTitleDisplayMode(.inline)
-        .task { await load() }
-        .refreshable { await load() }
+        .confirmationDialog(mode == .device ? "Delete all device facts and summaries?" : "Delete all shared facts on every device?",
+                            isPresented: $clear, titleVisibility: .visible) {
+            Button("Delete all", role: .destructive) { forget("all") }
+        }
+        .alert("Memory", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
+            Button("OK") { problem = nil }
+        } message: { Text(problem ?? "") }
     }
+
+    private var list: some View {
+        Section {
+            Button { editing = MemoryFact(id: "", text: "") } label: {
+                Label("Add memory", systemImage: "plus.circle")
+            }.accessibilityIdentifier("memory.add")
+            if !facts.isEmpty {
+                TextField("Search memories", text: $query)
+                    .accessibilityIdentifier("memory.search")
+            }
+            ForEach(visible) { fact in
+                Button { editing = fact } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        if let date = fact.recapDate {
+                            Text("Summary · \(date.formatted(date: .abbreviated, time: .shortened))")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Text(fact.text).foregroundStyle(.primary).multilineTextAlignment(.leading)
+                    }
+                }
+                .swipeActions {
+                    Button("Delete", role: .destructive) { forget(fact.id) }
+                }
+            }
+            if facts.isEmpty {
+                Text("Nothing saved yet.").foregroundStyle(.secondary)
+            } else if visible.isEmpty {
+                Text("No matching memories.").foregroundStyle(.secondary)
+            }
+            if !facts.isEmpty && query.isEmpty {
+                Button(mode == .device ? "Delete all device memories" : "Delete all shared facts", role: .destructive) { clear = true }
+            }
+        } header: { Text("Saved items (\(facts.count))") } footer: {
+            Text("Tap an item to edit it or swipe left to delete. Avoid saving passwords and other secrets.")
+        }
+        .accessibilityIdentifier("memory.facts")
+    }
+
+    private var connection: some View {
+        Section {
+            Text(paired
+                 ? "Connected to your computer."
+                 : "In Kestrel Settings on your computer, turn on Shared memory. Then show a code, copy its link and paste it here.")
+            PasteButton(payloadType: String.self) { links in
+                guard let link = links.first else { return }
+                busy = true
+                Task {
+                    let error = await ProviderDesk.save(link, for: .mac, sharedMemory: true)
+                    paired = ProviderDesk.ready(.mac)
+                    if let error { note = error } else { changed(); await load() }
+                    busy = false
+                }
+            }
+            .accessibilityLabel(paired ? "Replace pairing link" : "Paste link")
+            .accessibilityIdentifier("memory.paste")
+            if busy { ProgressView() }
+        }
+    }
+
+    private func configure() {
+        if let error = ProviderDesk.configure(summaries: summaries, allowChanges: allowChanges) {
+            summaries = ProviderDesk.summaries
+            allowChanges = ProviderDesk.allowChanges
+            problem = error
+        }
+    }
+
+    private func forget(_ id: String) {
+        busy = true
+        Task {
+            problem = await ProviderDesk.forget(id)
+            await load()
+            busy = false
+        }
+    }
+
     private func load() async {
-        guard paired else { return }
+        let start = mode
+        guard start != .off, start == .device || paired else { return }
         let found = await ProviderDesk.memory()
+        guard !Task.isCancelled, start == mode else { return }
         facts = found.facts
         note = found.note ?? ""
+    }
+}
+
+private struct MemoryEditor: View {
+    let item: MemoryFact
+    let shared: Bool
+    let saved: () async -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft = ""
+    @State private var problem: String?
+    @State private var busy = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("What should Kestrel remember?", text: $draft, axis: .vertical)
+                        .lineLimit(4...10).accessibilityIdentifier("memory.text")
+                } footer: {
+                    Text(shared ? "Saved on all paired devices." : "Saved on this device.")
+                    Text("\(draft.utf16.count) / 500")
+                }
+                if let problem { Text(problem).foregroundStyle(.red) }
+            }
+            .navigationTitle(item.id.isEmpty ? "Add memory" : "Edit memory")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        busy = true
+                        Task {
+                            problem = await ProviderDesk.saveMemory(draft, replacing: item.id.isEmpty ? nil : item.id)
+                            if problem == nil { await saved() }
+                            busy = false
+                        }
+                    }
+                    .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || draft.utf16.count > 500)
+                    .accessibilityIdentifier("memory.save")
+                }
+            }
+            .disabled(busy)
+        }
+        .interactiveDismissDisabled(busy)
+        .onAppear { draft = item.text }
     }
 }
 

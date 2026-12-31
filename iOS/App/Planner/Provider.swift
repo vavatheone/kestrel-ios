@@ -167,10 +167,15 @@ struct ProviderBook: Codable, Equatable {
     }
 }
 
-/// One question to a model: the rules, what was said and done, and the screen.
-/// One thing the owner told Kestrel.
-struct MemoryFact: Codable, Equatable, Identifiable, Sendable { var id: String, text: String }
+enum MemoryMode: String, Sendable { case off, device, computer }
 
+struct MemoryFact: Codable, Equatable, Identifiable, Sendable {
+    var id: String, text: String
+    // Only device-local recaps carry a date. Never included in bridge requests.
+    var recapDate: Date? = nil
+}
+
+/// One question to a model: the rules, what was said and done, and the screen.
 struct ModelTurn: Sendable {
     struct Message: Equatable, Sendable, Codable {
         var owner: Bool

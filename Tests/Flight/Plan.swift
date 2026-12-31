@@ -85,8 +85,9 @@ private func item(_ words: String, _ y: Double, x: Double = 0.1, w: Double = 0.4
 
     /// Stands in for the Mac.
     @MainActor final class Shelf {
-        var facts = [MemoryFact](), on = true, awake = true, paired = true
+        var facts = [MemoryFact](), on = true, awake = true, paired = true, calls = 0
         func take(_ ask: SharedMemory.Ask) throws -> SharedMemory.Reply? {
+            calls += 1
             guard paired else { return nil }
             guard awake else { throw ProviderFault(kind: .unreachable, code: "mac") }
             guard on else { return .init(on: false) }
@@ -95,6 +96,71 @@ private func item(_ words: String, _ y: Double, x: Double = 0.1, w: Double = 0.4
             return .init(on: true, facts: facts)
         }
     }
+    @MainActor static func deviceMemory() async {
+        let mac = Shelf(), file = FileManager.default.temporaryDirectory.appending(path: "local-\(UUID()).json")
+        let local = file.appendingPathExtension("device")
+        defer {
+            try? FileManager.default.removeItem(at: file)
+            try? FileManager.default.removeItem(at: local)
+        }
+        let notes = SharedMemory(file: file, mode: .off) { try await mac.take($0) }
+        var error = await notes.remember("Disabled")
+        check(error != nil && notes.facts.isEmpty, "off refuses changes")
+        notes.select(.device)
+        await notes.refresh()
+        await notes.sync([:], navigation: [])
+        error = await notes.remember("I use a cobalt bicycle.")
+        check(error == nil && notes.facts.count == 1, "local save")
+        let key = notes.facts[0].id
+        error = await notes.remember("I use a red bicycle.", replacing: key, owner: true)
+        check(error == nil && notes.facts[0].id == key, "local edit")
+        error = await notes.remember("I use a red bicycle.")
+        check(error == nil && notes.facts.count == 1, "deduplicated")
+        let reply = #"{"do":"answer","text":"Sure","recap":"We chose the river path."}"#
+        notes.summarize(reply, request: "Which trail?")
+        check(notes.facts.count == 1, "no summaries by default")
+        check(notes.configure(summaries: true, allowChanges: false) == nil, "owner controls")
+        error = await notes.forget("all")
+        check(error != nil && notes.facts.count == 1, "manual facts protected")
+        error = await notes.remember("Not allowed")
+        check(error != nil, "manual facts only")
+        notes.summarize(reply, request: "my password")
+        notes.summarize(#"{"do":"answer","recap":"My PIN is 1234."}"#, request: "what?")
+        notes.summarize(#"{"do":"ask","recap":"unfinished"}"#, request: "route")
+        check(notes.facts.count == 1, "no sensitive or incomplete summaries")
+        notes.summarize(reply, request: "Which trail?")
+        let reopened = SharedMemory(file: file, mode: .device) { try await mac.take($0) }
+        check(reopened.device.summaries && !reopened.device.allowChanges, "settings persist")
+        check(reopened.facts.count == 2 && reopened.facts.last?.recapDate != nil, "summary persisted")
+        check(reopened.context(request: "bicycle").contains("red bicycle"), "recall across calls")
+        check(mac.calls == 0, "no exchanges for device storage")
+        reopened.select(.computer)
+        await reopened.sync()
+        check(mac.calls == 1 && mac.facts.isEmpty && reopened.facts.isEmpty, "pairing never sends device facts or summaries")
+        error = await reopened.remember("Shared note")
+        check(error == nil && mac.facts.count == 1, "shared save")
+        error = await reopened.remember("Shared edit", replacing: mac.facts[0].id, owner: true)
+        check(error == nil && mac.facts.map(\.text) == ["Shared edit"], "shared replacement")
+        reopened.select(.off)
+        let calls = mac.calls
+        await reopened.sync()
+        check(mac.calls == calls && !reopened.context().contains("Shared edit"), "off hides shared facts")
+        reopened.select(.device)
+        check(!reopened.context().contains("Shared edit"), "shared facts never imported")
+        error = await reopened.forget(key, owner: true)
+        check(error == nil && reopened.facts.count == 1, "owner can delete a local fact")
+        error = await reopened.forget("all", owner: true)
+        check(error == nil && reopened.facts.isEmpty && mac.facts.count == 1, "clear device only")
+        var many = [MemoryFact(id: "old", text: "Caffè e bicicletta")]
+        for n in 0..<50 { many.append(.init(id: "\(n)", text: "Tea \(n) " + String(repeating: "x", count: 410))) }
+        let match = DeviceMemory.relevant(many, to: "CAFFE")
+        check(match.hasPrefix("[old]") && match.contains("[49]") && !match.contains("[10]"), "relevance and recent fallback")
+        check(DeviceMemory.relevant(many, to: "tea").count <= 2200, "bounded prompt")
+        try? Data("bad".utf8).write(to: local)
+        var broken = DeviceMemory(file: local)
+        check(broken.save("overwrite") != nil && (try? Data(contentsOf: local)) == Data("bad".utf8), "preserve unreadable data")
+    }
+
     @MainActor static func sharedMemory() async {
         let mac = Shelf(), file = FileManager.default.temporaryDirectory.appending(path: "notes-\(UUID()).json")
         defer { try? FileManager.default.removeItem(at: file) }
@@ -174,6 +240,7 @@ private func item(_ words: String, _ y: Double, x: Double = 0.1, w: Double = 0.4
         format()
         finder()
         await executor()
+        await deviceMemory()
         await sharedMemory()
         try sharedRoutes()
         try navigation()

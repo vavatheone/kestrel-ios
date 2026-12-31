@@ -52,8 +52,29 @@ enum SelfCheck {
     }
     static func address(of link: String) -> String? { link.hasPrefix("test-") ? "192.168.1.20" : nil }
     static func remove(_ kind: ProviderKind) -> String? { saved.remove(kind); return nil }
-    static func memory() async -> (facts: [MemoryFact], note: String?) { ([MemoryFact(id: "1", text: "The owner's name is Jun.")], nil) }
-    static func forget(_ id: String) async {}
+    static var memoryMode = MemoryMode.computer
+    static var summaries = false, allowChanges = true
+    static var local = [MemoryFact]()
+    static var shared = [MemoryFact(id: "1", text: "The owner's name is Jun.")]
+    static var current: [MemoryFact] {
+        get { memoryMode == .device ? local : shared }
+        set { if memoryMode == .device { local = newValue } else { shared = newValue } }
+    }
+    static func configure(summaries: Bool, allowChanges: Bool) -> String? {
+        self.summaries = summaries
+        self.allowChanges = allowChanges
+        return nil
+    }
+    static func saveMemory(_ text: String, replacing id: String?) async -> String? {
+        current.removeAll { $0.id == id }
+        current.append(MemoryFact(id: UUID().uuidString, text: text))
+        return nil
+    }
+    static func memory() async -> (facts: [MemoryFact], note: String?) { (current, nil) }
+    static func forget(_ id: String) async -> String? {
+        current.removeAll { id == "all" || $0.id == id }
+        return nil
+    }
     static func models(_ kind: ProviderKind) async -> [ModelChoice] {
         [ModelChoice(id: "claude:sonnet", name: "Sonnet", maker: "Claude Code", efforts: ["low", "medium", "high"]),
          ModelChoice(id: "antigravity:gemini-4-carbon", name: "Gemini Carbon", maker: "Antigravity", efforts: ["low", "medium", "high"]),

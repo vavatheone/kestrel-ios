@@ -23,7 +23,19 @@ import Foundation
     private let line: ModelLine
     /// What the owner told Kestrel, here or on another device.
     private let notes: SharedMemory
-    init(book: ProviderBook = .saved, notes: SharedMemory = .phone) { line = ModelLine(book); self.notes = notes }
+    private var memoryGeneration: Int
+    init(book: ProviderBook = .saved, notes: SharedMemory = .phone) {
+        line = ModelLine(book)
+        self.notes = notes
+        memoryGeneration = notes.generation
+    }
+
+    private func checkMemoryMode() {
+        guard memoryGeneration != notes.generation else { return }
+        early?.cancel(); early = nil
+        history.removeAll()
+        memoryGeneration = notes.generation
+    }
 
     var valid: (() -> Bool)?
     var clear: (() -> Bool)?
@@ -199,7 +211,9 @@ import Foundation
         cachedPhoto = nil
         line.close()
     }
-    func resume(after previous: any PhoneCall) { history = (previous as? PlanCall)?.history ?? [] }
+    func resume(after previous: any PhoneCall) {
+        if let prior = previous as? PlanCall, prior.memoryGeneration == notes.generation { history = prior.history }
+    }
 
     // MARK: From FlightLive
 
@@ -463,6 +477,7 @@ import Foundation
     }
     private var early: EarlyPlan?
     private func plan(early words: String) {
+        checkMemoryMode()
         #if DEBUG
         guard !checkingLocalCommands else { return }
         #endif
@@ -504,7 +519,7 @@ import Foundation
             await news
             guard let image, !Task.isCancelled else { return nil }
             let hints = during.isEmpty ? self.navigationHints(words) : []
-            let promptText = asked + NavigationMemory.context(hints) + self.notes.news(after: before) + "\nThe screen now:"
+            let promptText = asked + NavigationMemory.context(hints) + self.notes.news(after: before, request: words) + "\nThe screen now:"
             let turn = ModelTurn(rules: PlanPrompt.rules(folds: self.capture?.pose?.folds == true, device: DeviceForm.name),
                                  messages: before + [.init(owner: true, promptText, image: image.small)])
             let stream = self.line.ask(turn)
@@ -648,6 +663,8 @@ import Foundation
     }
 
     private func serve(_ words: String, ahead: (app: String, done: Task<Bool, Never>)?, during unfinished: [String], waiting: Bool, canActLocally: Bool) async {
+        checkMemoryMode()
+        let version = notes.generation
         // Someone talking in the room mustn't end a request that is under way.
         var during = unfinished
         if during.isEmpty { dive = DiveLog(asked: words) }
@@ -727,7 +744,7 @@ import Foundation
                 counters["navigationHints", default: 0] += edges.count
                 text += NavigationMemory.context(edges)
             }
-            text += notes.news(after: history)
+            text += notes.news(after: history, request: words)
         }
         if let route {
             guard await outside(after: Self.look), !Task.isCancelled else { return blind() }
@@ -758,7 +775,7 @@ import Foundation
             }
             hands.remembered = false
             if alive { memory.result(words, worked: false); saveMemory() }
-            text += "\nKestrel started from what worked last time. " + PlanPrompt.report(all) + notes.news(after: history)
+            text += "\nKestrel started from what worked last time. " + PlanPrompt.report(all) + notes.news(after: history, request: words)
             all.append((PlanStep(act: .look), .held("")))
         }
 
@@ -769,6 +786,7 @@ import Foundation
         var ready = opened == nil && all.isEmpty ? await takeEarly(words) : nil
         early?.cancel(); early = nil
         while !Task.isCancelled {
+            guard version == notes.generation else { return }
             if await waited() { headway.rested(at: now) }
             if let why = headway.verdict(at: now) { answered = true; tell(why); return }
             if !alive { ready?.producer.cancel(); ready = nil }
@@ -800,7 +818,7 @@ import Foundation
             let sentPrompt = given?.promptText ?? (text + (kept ? "" : "\nThe screen now:"))
             var trace: Trace = [], wrote = [String](), first = 0.0, stop = false, whole = false, stray = ""
             func act(_ raw: String, nextRaw: String?) async {
-                guard !stop, !Task.isCancelled else { return }
+                guard version == notes.generation, !stop, !Task.isCancelled else { return }
                 if first == 0 {
                     first = now
                     note("first step", since: asking)
@@ -917,6 +935,11 @@ import Foundation
             all += trace
             if trace.contains(where: { $0.step.acts && $0.outcome.fine }) { onStep?(trace.allSatisfy(\.outcome.fine) ? .success : .failed) }
             if let last = trace.last, last.step.ends {
+                func recapConversation() {
+                    guard version == notes.generation, unfinished.isEmpty, opened == nil,
+                          all.count == 1, !Task.isCancelled else { return }
+                    notes.summarize(last.step.line, request: words)
+                }
                 switch last.step.act {
                 case .done(let said):
                     // "Done" has to follow from something on the screen.
@@ -935,6 +958,7 @@ import Foundation
                             if !navigationChanged { shareRoutes(afterLearning: true) }
                         }
                     }
+                    recapConversation()
                     note("done in \(steps) steps", since: started)
                     if !said.isEmpty { tell(said) }
                     return
@@ -944,6 +968,7 @@ import Foundation
                         continue
                     }
                     answered = true
+                    recapConversation()
                     tell(said)
                     return
                 case .ask(let said): answered = true; tell(said, question: true); return

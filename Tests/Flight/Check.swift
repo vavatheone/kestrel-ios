@@ -216,13 +216,30 @@ import XCTest
         XCTAssertTrue(button(app, "account.codex").label.contains("Work"))
         capture(app, "accounts")
     }
+    func testDeviceMemoryWithoutComputer() {
+        let app = open("--test-paired", "--test-signed-in")
+        button(app, "flight.settings").tap()
+        button(app, "settings.memory").tap()
+        app.segmentedControls.firstMatch.buttons["This device"].tap()
+        button(app, "memory.add").tap()
+        let field = app.descendants(matching: .any)["memory.text"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("I prefer tea")
+        button(app, "memory.save").tap()
+        button(app, "I prefer tea")
+        app.segmentedControls.firstMatch.buttons["Off"].tap()
+        XCTAssertFalse(app.buttons["I prefer tea"].exists)
+        app.segmentedControls.firstMatch.buttons["This device"].tap()
+        button(app, "I prefer tea")
+    }
     func testSharedMemoryReusesMacConnection() {
         let app = open("--test-paired", "--test-signed-in")
         button(app, "flight.settings").tap()
         button(app, "settings.memory").tap()
         visible(app, "In Kestrel Settings on your computer, turn on Shared memory. Then show a code, copy its link and paste it here.")
         capture(app, "memory-setup")
-        app.navigationBars["Shared memory"].buttons.firstMatch.tap()
+        app.navigationBars["Memory"].buttons.firstMatch.tap()
         button(app, "settings.brain").tap()
         button(app, "provider.mac").tap()
         let key = app.secureTextFields["provider.key"].firstMatch
@@ -234,7 +251,7 @@ import XCTest
         app.navigationBars["Your computer"].buttons.firstMatch.tap()
         button(app, "ai.done").tap()
         button(app, "settings.memory").tap()
-        visible(app, "The owner's name is Jun.")
+        button(app, "The owner's name is Jun.")
         capture(app, "memory-paired")
     }
     /// The planner is the only way to run the phone. The older two are not offered.

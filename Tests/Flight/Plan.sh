@@ -19,7 +19,7 @@ S
 sed '/^\/\/\/ Holds the sign-in/,$d' iOS/App/Planner/ChatGPTPlan.swift > "$work/ChatGPTPlan.swift"
 swiftc -swift-version 5 -parse-as-library iOS/App/{LaunchName,Channel,TypingLayout,FlightPolicy,PhoneMove,ScreenPatch,ScreenPose,ThermalEnvelope}.swift \
     iOS/App/Planner/{PlanStep,ScreenText,PlanExecutor,RouteMemory,NavigationMemory,PlanPrompt,Provider,Steering,VoiceGate,SpeechSense}.swift \
-    "$work/End.swift" "$work/Vault.swift" iOS/App/Planner/{MacLink,SharedMemory}.swift "$work/ChatGPTPlan.swift" Tests/Flight/Plan.swift -o "$work/plan"
+    "$work/End.swift" "$work/Vault.swift" iOS/App/Planner/{MacLink,DeviceMemory,SharedMemory}.swift "$work/ChatGPTPlan.swift" Tests/Flight/Plan.swift -o "$work/plan"
 if command -v node >/dev/null; then
     # Both ends of the bridge have to agree on every byte (legacy line + v2 zero-copy binary).
     line=$(node --input-type=module -e 'import { close } from "./Bridge/seal.mjs"; console.log(close(Buffer.from(JSON.stringify({ text: "from node" })), Buffer.alloc(32, 7), "node:3"))')

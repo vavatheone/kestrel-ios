@@ -54,8 +54,8 @@ struct SettingsPage: View {
                 }
                 .buttonStyle(RowButton()).accessibilityIdentifier("settings.brain")
                 if brain == .plan {
-                    NavigationLink { MacMemoryPage(changed: changed) } label: {
-                        FlightRow(title: "Shared memory", note: "Remember facts across your devices") { RowArrow() }
+                    NavigationLink { MemoryPage(changed: changed) } label: {
+                        FlightRow(title: "Memory", note: "Manage facts and conversation summaries") { RowArrow() }
                     }
                     .buttonStyle(RowButton()).accessibilityIdentifier("settings.memory")
                 }
